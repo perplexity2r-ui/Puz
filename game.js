@@ -1,4 +1,4 @@
-import {createAvatar} from './assets/player-avatar.js?v=shiota-user-fbx-8';
+import {createAvatar} from './assets/player-avatar.js?v=shiota-user-fbx-9';
 import * as T from './three.js';
 import {mapEditor} from './assets/map-editor.js?v=city-2x';
 import {mergeGeometries} from './utils/BufferGeometryUtils.js';
