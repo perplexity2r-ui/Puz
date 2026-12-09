@@ -2,7 +2,7 @@
 
 ## Shiota animation authoring and integration
 
-The game keeps Shiota's original 103-bone VRoid `J_Bip` rig and skin weights. The four newer, user-authored FBX actions in `примеры анимации/` use a Mixamo-compatible source rig; `tools/retarget_shiota_animations.mjs` maps them onto the original Shiota rig for the runtime pack. The existing Blender-authored forward flip is retained until a replacement is provided.
+The game keeps Shiota's original 103-bone VRoid `J_Bip` rig and skin weights. The four newer, user-authored FBX actions in `примеры анимации/` use a Mixamo-compatible source rig; `tools/retarget_shiota_animations.mjs` transfers each source bone's world-space pose change from its bind pose onto Shiota's bind pose. This avoids applying Mixamo's different local bone axes directly to the VRoid rig. The existing Blender-authored forward flip is retained until a replacement is provided.
 
 The five runtime roles remain stable:
 

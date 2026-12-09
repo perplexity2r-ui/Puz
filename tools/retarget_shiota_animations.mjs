@@ -4,7 +4,6 @@ import { fileURLToPath } from 'node:url';
 import * as T from 'three';
 import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { retargetClip } from 'three/examples/jsm/utils/SkeletonUtils.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const sourceFolder = path.join(root, 'примеры анимации');
@@ -97,6 +96,92 @@ function makeBoneMap() {
   return map;
 }
 
+function boneDepth(bone) {
+  let depth = 0;
+  for (let parent = bone.parent; parent?.isBone; parent = parent.parent) depth++;
+  return depth;
+}
+
+function retargetClipFromRest(target, source, sourceSkeleton, sourceClip, names) {
+  const fps = 30;
+  const sourceBones = sourceSkeleton.bones;
+  const targetBones = target.skeleton.bones;
+  const sourceByName = new Map(sourceBones.map(bone => [bone.name, bone]));
+  const targetOrder = [...targetBones].sort((a, b) => boneDepth(a) - boneDepth(b));
+  const frameCount = Math.max(2, Math.round(sourceClip.duration * fps));
+  const times = Float32Array.from({ length: frameCount }, (_, frame) => frame / fps);
+
+  source.updateMatrixWorld(true);
+  const sourceRestWorld = new Map(sourceBones.map(bone => [
+    bone.name,
+    bone.getWorldQuaternion(new T.Quaternion()).clone(),
+  ]));
+  const targetRestLocal = new Map(targetBones.map(bone => [bone.name, {
+    position: bone.position.clone(),
+    quaternion: bone.quaternion.clone(),
+  }]));
+  const targetRestWorld = new Map(targetBones.map(bone => [
+    bone.name,
+    bone.getWorldQuaternion(new T.Quaternion()).clone(),
+  ]));
+  const mapped = targetOrder.flatMap(bone => {
+    const sourceName = names[bone.name] || bone.name;
+    return sourceByName.has(sourceName)
+      ? [{ bone, sourceName, values: new Float32Array(frameCount * 4) }]
+      : [];
+  });
+  const mappedByName = new Map(mapped.map(entry => [entry.bone.name, entry]));
+  const mixer = new T.AnimationMixer(source);
+  mixer.clipAction(sourceClip).play();
+
+  for (let frame = 0; frame < frameCount; frame++) {
+    mixer.setTime(times[frame]);
+    source.updateMatrixWorld(true);
+    const sourceWorld = new Map(sourceBones.map(bone => [
+      bone.name,
+      bone.getWorldQuaternion(new T.Quaternion()).clone(),
+    ]));
+    const targetWorld = new Map();
+
+    for (const bone of targetOrder) {
+      const parent = bone.parent;
+      const parentWorld = parent?.isBone
+        ? targetWorld.get(parent.name)
+        : parent?.getWorldQuaternion(new T.Quaternion()) || new T.Quaternion();
+      const rest = targetRestLocal.get(bone.name);
+      const entry = mappedByName.get(bone.name);
+      let world;
+      let local;
+
+      if (entry) {
+        const sourceDelta = sourceWorld.get(entry.sourceName).clone()
+          .multiply(sourceRestWorld.get(entry.sourceName).clone().invert());
+        world = sourceDelta.multiply(targetRestWorld.get(bone.name).clone()).normalize();
+        local = parentWorld.clone().invert().multiply(world).normalize();
+        local.toArray(entry.values, frame * 4);
+      } else {
+        local = rest.quaternion.clone();
+        world = parentWorld.clone().multiply(local).normalize();
+      }
+      targetWorld.set(bone.name, world);
+    }
+  }
+
+  mixer.uncacheAction(sourceClip);
+  const tracks = mapped.map(({ bone, values }) => new T.QuaternionKeyframeTrack(
+    `.bones[${bone.name}].quaternion`, times, values,
+  ));
+  const hip = target.skeleton.getBoneByName('J_Bip_C_Hips');
+  if (hip) {
+    const position = targetRestLocal.get(hip.name).position;
+    const values = new Float32Array(frameCount * 3);
+    for (let frame = 0; frame < frameCount; frame++) position.toArray(values, frame * 3);
+    tracks.push(new T.VectorKeyframeTrack(`.bones[${hip.name}].position`, times, values));
+  }
+
+  return new T.AnimationClip(id, -1, tracks);
+}
+
 function closeLoop(clip) {
   // Match the first and last key on each track so LoopRepeat crosses the seam without a pose pop.
   for (const track of clip.tracks) {
@@ -138,6 +223,8 @@ async function main() {
   const target = gltf.scene.getObjectByName('Body_(merged)') ?? gltf.scene.getObjectByProperty('isSkinnedMesh', true);
   if (!target?.skeleton) throw new Error('Could not find Shiota’s humanoid skeleton');
   gltf.scene.updateMatrixWorld(true);
+  target.skeleton.pose();
+  gltf.scene.updateMatrixWorld(true);
 
   const currentPack = JSON.parse(await fs.readFile(path.join(root, 'assets', 'shiota-animations.json'), 'utf8'));
   if (!currentPack.clips?.flip) throw new Error('The current runtime pack has no flip clip to preserve');
@@ -153,17 +240,9 @@ async function main() {
     const sourceClip = source.animations.find(clip => clip.tracks.length > 0);
     if (!sourceMesh?.skeleton || !sourceClip) throw new Error(`${filename} has no usable Mixamo skeleton/animation`);
 
-    // The mixer needs the FBX hierarchy as its root, while retargetClip needs its skeleton.
+    // Bind FBX tracks on the hierarchy and retain the skeleton for rest-relative retargeting.
     source.skeleton = sourceMesh.skeleton;
-    const clip = retargetClip(target, source, sourceClip, {
-      names: boneNames,
-      hip: 'mixamorigHips',
-      preserveMatrix: true,
-      preservePosition: true,
-      preserveHipPosition: true,
-      useFirstFramePosition: false,
-      fps: 30,
-    });
+    const clip = retargetClipFromRest(target, source, sourceMesh.skeleton, sourceClip, boneNames);
     if (id === 'fastRun' || id === 'falling') closeLoop(clip);
     clip.name = id;
     const stableIndex = runtimeClipOrder.indexOf(id) + 1;
@@ -181,7 +260,7 @@ async function main() {
     format: 'three-animation-clips',
     version: 1,
     sourceModel: 'assets/Shiota.glb',
-    retargetedFrom: 'User-authored FBX actions on a Mixamo-compatible rig; existing Blender flip retained',
+    retargetedFrom: 'User-authored FBX actions converted as bind-relative world-space pose deltas; existing Blender flip retained',
     clips,
   };
   await fs.writeFile(outputPath, JSON.stringify(output));
