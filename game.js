@@ -1,4 +1,4 @@
-import {createAvatar} from './assets/player-avatar.js?v=shiota-preview-fix';
+import {createAvatar} from './assets/player-avatar.js?v=shiota-speed-1-5-1';
 import * as T from './three.js';
 import {mapEditor} from './assets/map-editor.js?v=city-2x';
 import {mergeGeometries} from './utils/BufferGeometryUtils.js';
@@ -169,7 +169,12 @@ function placeBounceBubbles(){
 
 }
 function slabNear(p,extra=.13){return airBlocks.filter(b=>Math.hypot(p.x-b.x,p.z-b.z)<Math.hypot(b.w,b.d)*.55+1).filter(b=>{const c=Math.cos(b.g.rotation.y),s=Math.sin(b.g.rotation.y),x=p.x-b.x,z=p.z-b.z;return Math.abs(x*c-z*s)<b.w*.44+extra&&Math.abs(x*s+z*c)<b.d*.42+extra;});}
-const WALK_SPEED=14.7, RUN_SPEED=21.9, BUILDUP_TIME=2;
+// Increase horizontal travel speeds without changing the two-second buildup or jump height.
+const SPEED_MULTIPLIER=1.5;
+const WALK_SPEED=14.7*SPEED_MULTIPLIER, RUN_SPEED=21.9*SPEED_MULTIPLIER, BUILDUP_TIME=2;
+const WALK_START_SPEED=7.8*SPEED_MULTIPLIER, RUN_START_SPEED=10.5*SPEED_MULTIPLIER;
+const WALL_KICK_SPEED=13.4*SPEED_MULTIPLIER;
+const BOUNCE_MIN_SPEED=9.8*SPEED_MULTIPLIER, BOUNCE_MAX_SPEED=15.6*SPEED_MULTIPLIER, BOUNCE_SPEED_GAIN=2.2*SPEED_MULTIPLIER;
 let moveBuildup=0, bubbleRebound=null;
 const WALL_LOW=-.025,WALL_HIGH=Math.cos(T.MathUtils.degToRad(48));
 const worldUp=new T.Vector3(0,1,0), wallUp=new T.Vector3(0,1,0), wantedUp=new T.Vector3(), wallFrame=new T.Quaternion();
@@ -373,7 +378,7 @@ function kickSurface(){
   const n=hit.surfaceNormal.clone().multiplyScalar(hit.surfaceNormal.dot(d)>0?-1:1);const candidate={distance:hit.distance,n,plane:n.dot(hit.point),hit};if((!best||hit.distance<best.distance))best=candidate;
  }}return best;
 }
-function kickWall(w){stressGlass(w.hit);const n=w.n;wallFlat.set(n.x,0,n.z).normalize();const normalSpeed=vel.dot(wallFlat);wallTangent.copy(vel).addScaledVector(wallFlat,-normalSpeed).multiplyScalar(.6).addScaledVector(wallFlat,13.4);vel.set(wallTangent.x,13.1,wallTangent.z);kickFX=.36;kickTilt=T.MathUtils.clamp(r.dot(wallFlat),-1,1)*.095;wallContact=null;wallCooldown=.5;airSpeed=RUN_SPEED;ground=false;support=null;jump=false;alertText('Прыжок от стены',.85);}
+function kickWall(w){stressGlass(w.hit);const n=w.n;wallFlat.set(n.x,0,n.z).normalize();const normalSpeed=vel.dot(wallFlat);wallTangent.copy(vel).addScaledVector(wallFlat,-normalSpeed).multiplyScalar(.6).addScaledVector(wallFlat,WALL_KICK_SPEED);vel.set(wallTangent.x,13.1,wallTangent.z);kickFX=.36;kickTilt=T.MathUtils.clamp(r.dot(wallFlat),-1,1)*.095;wallContact=null;wallCooldown=.5;airSpeed=RUN_SPEED;ground=false;support=null;jump=false;alertText('Прыжок от стены',.85);}
 const headRay=new T.Vector3(),headMove=new T.Vector3();
 function headClearance(dx,dy,dz){
  if(dy<=0)return 1;
@@ -409,7 +414,7 @@ function physicsStep(dt){clock+=dt;updateGlass();kickFX=Math.max(0,kickFX-dt);tr
  if(wallContact){stressGlass(wallContact.hit);}
  if(wallContact){
   const {n,plane}=wallContact;wallFrame.setFromUnitVectors(worldUp,n);wallTangent.copy(wish).applyQuaternion(wallFrame);
-  if(wallTangent.lengthSq()>.0001)wallTangent.normalize().multiplyScalar(T.MathUtils.lerp(10.5,RUN_SPEED,pace));
+  if(wallTangent.lengthSq()>.0001)wallTangent.normalize().multiplyScalar(T.MathUtils.lerp(RUN_START_SPEED,RUN_SPEED,pace));
   vel.x=T.MathUtils.damp(vel.x,wallTangent.x,19,dt);vel.z=T.MathUtils.damp(vel.z,wallTangent.z,19,dt);vel.y=T.MathUtils.damp(vel.y,wallTangent.y,19,dt);
   vel.addScaledVector(n,-vel.dot(n));
   // Approximate a smooth local facade from nearby samples in a one-metre disk.
@@ -440,9 +445,9 @@ function physicsStep(dt){clock+=dt;updateGlass();kickFX=Math.max(0,kickFX-dt);tr
   ground=false;running=true;support=null;airSpeed=RUN_SPEED;jump=false;
  }else{
   running=ground&&runHeld&&wish.lengthSq()>0;
-  if(ground)airSpeed=T.MathUtils.clamp(Math.hypot(vel.x,vel.z),7.8,RUN_SPEED);
+  if(ground)airSpeed=T.MathUtils.clamp(Math.hypot(vel.x,vel.z),WALK_START_SPEED,RUN_SPEED);
   if(jump&&ground){vel.y=16.2;ground=false;support=null;}jump=false;
-  const speed=ground?T.MathUtils.lerp(running?10.5:7.8,running?RUN_SPEED:WALK_SPEED,pace):airSpeed;
+  const speed=ground?T.MathUtils.lerp(running?RUN_START_SPEED:WALK_START_SPEED,running?RUN_SPEED:WALK_SPEED,pace):airSpeed;
   if(ground||kickFX<.17){vel.x=T.MathUtils.damp(vel.x,wish.x*speed,ground?16:wallCooldown>0?1.2:3.6,dt);vel.z=T.MathUtils.damp(vel.z,wish.z*speed,ground?16:wallCooldown>0?1.2:3.6,dt);}
   for(let axis of ['x','z']){let d=vel[axis]*dt;if(Math.abs(d)<.0001)continue;direction.set(axis==='x'?Math.sign(d):0,0,axis==='z'?Math.sign(d):0);let stop=false;
    for(const h of [.40,1.36]){origin.set(pos.x,pos.y+h,pos.z);const hit=trace(origin,direction,Math.abs(d)+.29);if(hit&&Math.abs(hit.surfaceY)<.67){if(runHeld&&wish.dot(direction)>.2)stressGlass(hit,true);stop=true;break;}}
@@ -457,7 +462,7 @@ function physicsStep(dt){clock+=dt;updateGlass();kickFX=Math.max(0,kickFX-dt);tr
  }
  if(!ground&&!wallContact){const orb=bounce.contact(trailStart,pos,clock);if(orb){
   bounceDir.set(vel.x,0,vel.z);if(wish.lengthSq()>.1)bounceDir.copy(wish);else if(bounceDir.lengthSq()<.75)bounceDir.copy(f);bounceDir.normalize();
-  const push=Math.min(15.6,Math.max(9.8,Math.hypot(vel.x,vel.z)+2.2)),x=bounceDir.x*push,z=bounceDir.z*push;
+  const push=Math.min(BOUNCE_MAX_SPEED,Math.max(BOUNCE_MIN_SPEED,Math.hypot(vel.x,vel.z)+BOUNCE_SPEED_GAIN)),x=bounceDir.x*push,z=bounceDir.z*push;
   const fall=Math.max(0,-vel.y),fromAbove=trailStart.y+.76>=orb.center.y+orb.r*.32;
   if(fromAbove&&fall>=12){
    const energy=T.MathUtils.smoothstep(fall,12,38),depth=.26+.52*energy,duration=.17+.13*energy;

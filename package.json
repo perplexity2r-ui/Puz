@@ -1,0 +1,11 @@
+{
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "author:shiota": "blender --background --python tools/create_shiota_animations_blender.py -- --blend assets/Shiota-Animations.blend --glb /tmp/shiota-animation-source.glb && node tools/pack_blender_animations.mjs /tmp/shiota-animation-source.glb assets/shiota-animations.json",
+    "retarget:shiota": "node tools/retarget_shiota_animations.mjs"
+  },
+  "devDependencies": {
+    "three": "0.160.0"
+  }
+}
