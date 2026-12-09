@@ -53,6 +53,7 @@ export function createAvatar(world) {
     const previous = currentMotion ? motionActions.get(currentMotion) : null;
     if (next) {
       next.reset();
+      if (name === 'falling') next.time = next.getClip().duration * 0.5;
       next.setEffectiveTimeScale(name === 'landing' ? 1.18 : 1);
       next.setEffectiveWeight(1);
       next.play();
@@ -83,7 +84,7 @@ export function createAvatar(world) {
       const clip = T.AnimationClip.parse(data);
       clip.name = name;
       const action = motionMixer.clipAction(clip);
-      const looping = name === 'fastRun';
+      const looping = name === 'fastRun' || name === 'falling';
       action.setLoop(looping ? T.LoopRepeat : T.LoopOnce, looping ? Infinity : 1);
       action.clampWhenFinished = !looping;
       motionActions.set(name, action);
@@ -97,7 +98,7 @@ export function createAvatar(world) {
 
   async function loadMotionClips(scene) {
     try {
-      const response = await fetch(new URL('./shiota-animations.json?v=shiota-user-fbx-5', import.meta.url));
+      const response = await fetch(new URL('./shiota-animations.json?v=shiota-user-fbx-6', import.meta.url));
       if (!response.ok) throw new Error(`Animation pack: HTTP ${response.status}`);
       const data = await response.json();
       if (data.format !== 'three-animation-clips' || data.version !== 1) throw new Error('Unsupported animation pack');

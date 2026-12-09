@@ -235,50 +235,32 @@ function closeLoop(clip) {
   }
 }
 
-function splitClipAt(clip, splitTime) {
-  if (!(splitTime > 0 && splitTime < clip.duration)) throw new Error(`Cannot split ${clip.name} at ${splitTime}`);
-
-  const firstTracks = [];
-  const secondTracks = [];
-  for (const sourceTrack of clip.tracks) {
-    const valueSize = sourceTrack.getValueSize();
-    const boundary = Array.from(sourceTrack.createInterpolant(
-      new sourceTrack.values.constructor(valueSize),
-    ).evaluate(splitTime));
-    const beforeTimes = [];
-    const beforeValues = [];
-    const afterTimes = [0];
-    const afterValues = [...boundary];
-
-    for (let key = 0; key < sourceTrack.times.length; key++) {
-      const time = sourceTrack.times[key];
-      const start = key * valueSize;
-      if (time < splitTime - 1e-6) {
-        beforeTimes.push(time);
-        beforeValues.push(...sourceTrack.values.slice(start, start + valueSize));
-      } else if (time > splitTime + 1e-6) {
-        afterTimes.push(time - splitTime);
-        afterValues.push(...sourceTrack.values.slice(start, start + valueSize));
-      }
-    }
-
-    beforeTimes.push(splitTime);
-    beforeValues.push(...boundary);
-    const firstTrack = sourceTrack.clone();
-    firstTrack.times = new sourceTrack.times.constructor(beforeTimes);
-    firstTrack.values = new sourceTrack.values.constructor(beforeValues);
-    firstTracks.push(firstTrack);
-
-    const secondTrack = sourceTrack.clone();
-    secondTrack.times = new sourceTrack.times.constructor(afterTimes);
-    secondTrack.values = new sourceTrack.values.constructor(afterValues);
-    secondTracks.push(secondTrack);
+function sliceClip(clip, startTime, endTime, name) {
+  if (!(startTime >= 0 && startTime < endTime && endTime <= clip.duration)) {
+    throw new Error(`Cannot slice ${clip.name} from ${startTime} to ${endTime}`);
   }
 
-  return {
-    first: new T.AnimationClip('jump', splitTime, firstTracks),
-    second: new T.AnimationClip('falling', clip.duration - splitTime, secondTracks),
-  };
+  const tracks = clip.tracks.map(sourceTrack => {
+    const valueSize = sourceTrack.getValueSize();
+    const interpolant = sourceTrack.createInterpolant(new sourceTrack.values.constructor(valueSize));
+    const values = Array.from(interpolant.evaluate(startTime));
+    const times = [0];
+    for (let key = 0; key < sourceTrack.times.length; key++) {
+      const time = sourceTrack.times[key];
+      if (time <= startTime + 1e-6 || time >= endTime - 1e-6) continue;
+      const offset = key * valueSize;
+      times.push(time - startTime);
+      values.push(...sourceTrack.values.slice(offset, offset + valueSize));
+    }
+    times.push(endTime - startTime);
+    values.push(...interpolant.evaluate(endTime));
+
+    const track = sourceTrack.clone();
+    track.times = new sourceTrack.times.constructor(times);
+    track.values = new sourceTrack.values.constructor(values);
+    return track;
+  });
+  return new T.AnimationClip(name, endTime - startTime, tracks);
 }
 
 async function main() {
@@ -326,12 +308,15 @@ async function main() {
     if (!clip.tracks.length) throw new Error(`${filename} did not map to Shiota’s skeleton`);
 
     if (id === 'jump') {
-      const { first, second } = splitClipAt(clip, clip.duration * 0.5);
-      first.uuid = `fb160000-0000-4000-8000-${String(runtimeClipOrder.indexOf('jump') + 1).padStart(12, '0')}`;
-      second.uuid = `fb160000-0000-4000-8000-${String(runtimeClipOrder.indexOf('falling') + 1).padStart(12, '0')}`;
-      retargetedClips.jump = first.toJSON();
-      retargetedClips.falling = second.toJSON();
-      console.log(`${filename}: ${clip.tracks.length} mapped tracks; split into jump ${first.duration.toFixed(2)} s and falling ${second.duration.toFixed(2)} s`);
+      const midpoint = clip.duration * 0.5;
+      const jump = sliceClip(clip, 0, midpoint, 'jump');
+      const falling = sliceClip(clip, clip.duration * 0.25, clip.duration * 0.75, 'falling');
+      closeLoop(falling);
+      jump.uuid = `fb160000-0000-4000-8000-${String(runtimeClipOrder.indexOf('jump') + 1).padStart(12, '0')}`;
+      falling.uuid = `fb160000-0000-4000-8000-${String(runtimeClipOrder.indexOf('falling') + 1).padStart(12, '0')}`;
+      retargetedClips.jump = jump.toJSON();
+      retargetedClips.falling = falling.toJSON();
+      console.log(`${filename}: ${clip.tracks.length} mapped tracks; jump ${jump.duration.toFixed(2)} s, seamless middle falling loop ${falling.duration.toFixed(2)} s`);
     } else {
       retargetedClips[id] = clip.toJSON();
       console.log(`${filename}: ${clip.tracks.length} mapped tracks, ${clip.duration.toFixed(2)} s`);
@@ -346,7 +331,7 @@ async function main() {
     format: 'three-animation-clips',
     version: 1,
     sourceModel: 'assets/Shiota.glb',
-    retargetedFrom: 'User-authored FBX actions converted as bind-relative world-space pose deltas; falling is the second half of the regular jump; landing trimmed to contact with vertical hip motion preserved; existing Blender flip retained',
+    retargetedFrom: 'User-authored FBX actions converted as bind-relative world-space pose deltas; falling is a seamless loop from the central 25%-75% of the regular jump; landing trimmed to contact with vertical hip motion preserved; existing Blender flip retained',
     clips,
   };
   await fs.writeFile(outputPath, JSON.stringify(output));
