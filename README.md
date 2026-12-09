@@ -26,6 +26,10 @@ The game includes a small Python HTTP/WebSocket relay for up to eight players. I
 
 Players must open the host's URL, not their own local copy, so everyone connects to the same relay and loads the same game assets. If the multiplayer indicator stays offline, check that the host's server is running and all players are in the same Radmin VPN network.
 
+## Native Rust port (in progress)
+
+The `native/` directory contains the first Bevy/wgpu desktop milestone, built as a Windows x64 executable by `.github/workflows/native-windows.yml`. The initial build renders the existing city mesh in a native window and implements basic movement/jump. It is not yet at 1:1 feature parity: character animation, wall-running, bubbles, breakable glass, map editor, water/reflections, and Radmin multiplayer still need porting. The GitHub Actions artifact is intended for testing this milestone, not as a finished replacement for the browser build.
+
 To rebuild the runtime pack from the five FBX actions, install Node dependencies and run:
 
 ```sh
