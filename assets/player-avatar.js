@@ -2,6 +2,8 @@ import * as T from 'three';
 import { GLTFLoader } from './GLTFLoader.js';
 import { clone as cloneSkinnedRig } from './three-addons/SkeletonUtils.js';
 
+const MIN_LANDING_FALL_HEIGHT = 10; // World units are metres.
+
 export function createAvatar(world) {
   const pivot = new T.Group();
   const orientation = new T.Group();
@@ -32,6 +34,7 @@ export function createAvatar(world) {
 
   let loaded = false;
   let failed = false;
+  let disposed = false;
   let motionMixer = null;
   let motionActions = new Map();
   let motionBones = [];
@@ -45,7 +48,7 @@ export function createAvatar(world) {
   const loader = new GLTFLoader();
   const source = new URL('./Shiota-preview.glb?v=1', import.meta.url);
 
-  function setMotion(name, restart = false) {
+  function setMotion(name, restart = false, fadeDuration = 0.22) {
     const next = name ? motionActions.get(name) : null;
     if (name && !next) return;
     if (name === currentMotion && !restart) return;
@@ -56,10 +59,10 @@ export function createAvatar(world) {
       next.setEffectiveTimeScale(name === 'landing' ? 1.18 : 1);
       next.setEffectiveWeight(1);
       next.play();
-      if (previous && previous !== next) previous.crossFadeTo(next, 0.22, false);
-      else next.fadeIn(0.18);
+      if (previous && previous !== next) previous.crossFadeTo(next, fadeDuration, false);
+      else next.fadeIn(name === 'landing' ? Math.min(fadeDuration, 0.08) : 0.18);
     } else if (previous) {
-      previous.fadeOut(0.18);
+      previous.fadeOut(fadeDuration);
     }
     currentMotion = name || null;
   }
@@ -78,12 +81,13 @@ export function createAvatar(world) {
     })).filter(pair => pair.animated && pair.real.name === pair.animated.name);
 
     motionMixer = new T.AnimationMixer(motionMesh);
+    motionMixer.timeScale = 0.5625; // 25% slower than the previous 0.75 setting.
     motionActions = new Map();
     for (const [name, data] of Object.entries(serialized.clips || {})) {
       const clip = T.AnimationClip.parse(data);
       clip.name = name;
       const action = motionMixer.clipAction(clip);
-      const looping = name === 'falling' || name === 'fastRun';
+      const looping = name === 'fastRun' || name === 'falling' || name === 'walk';
       action.setLoop(looping ? T.LoopRepeat : T.LoopOnce, looping ? Infinity : 1);
       action.clampWhenFinished = !looping;
       motionActions.set(name, action);
@@ -97,17 +101,19 @@ export function createAvatar(world) {
 
   async function loadMotionClips(scene) {
     try {
-      const response = await fetch(new URL('./shiota-animations.json?v=shiota-user-fbx-1', import.meta.url));
+      const response = await fetch(new URL('./shiota-animations.json?v=shiota-user-fbx-12', import.meta.url));
       if (!response.ok) throw new Error(`Animation pack: HTTP ${response.status}`);
       const data = await response.json();
+      if (disposed) return;
       if (data.format !== 'three-animation-clips' || data.version !== 1) throw new Error('Unsupported animation pack');
       prepareMotionRig(scene, data);
     } catch (error) {
-      console.warn('Анимации Shiota не загрузились; используем процедурные движения', error);
+      if (!disposed) console.warn('Анимации Shiota не загрузились; используем процедурные движения', error);
     }
   }
 
   const done = ({ scene }) => {
+    if (disposed) return;
     scene.rotation.y = Math.PI;
     scene.updateMatrixWorld(true);
     const bounds = new T.Box3().setFromObject(scene, true);
@@ -188,6 +194,7 @@ export function createAvatar(world) {
   let wasSupported = false;
   let sprintWeight = 0;
   let previousVy = 0;
+  let airPeakY = null;
   let landingWeight = 0;
   function pose(name, x, y, z, dt) {
     const joint = joints.get(name);
@@ -269,11 +276,35 @@ export function createAvatar(world) {
   return {
     get ready() { return loaded; },
     get failed() { return failed; },
+    get landingLocked() { return landingSequence && !landingSequenceFinished; },
+    cancelLanding() {
+      airSequence = null;
+      airSequenceFinished = true;
+      landingSequence = false;
+      landingSequenceFinished = true;
+      wasActive = false;
+      wasSupported = false;
+      lastGround = false;
+      previousVy = 0;
+      airPeakY = null;
+      setMotion(null, false, 0.08);
+    },
+    destroy() {
+      disposed = true;
+      pivot.visible = false;
+      world.remove(pivot);
+      motionMixer?.stopAllAction();
+    },
     update({ active, pos, frame, wish, yaw, velocity, ground, onWall, kick, sprinting, dt }) {
       pivot.visible = active;
       if (!active) {
         wasActive = false;
         wasSupported = false;
+        airSequence = null;
+        airSequenceFinished = true;
+        landingSequence = false;
+        landingSequenceFinished = true;
+        airPeakY = null;
         setMotion(null);
         contacts['.L'].point = contacts['.R'].point = null;
         return;
@@ -289,7 +320,10 @@ export function createAvatar(world) {
       const cycleRate = T.MathUtils.clamp(speed / 4.4, 0.90, 4.125);
       const justLaunched = wasActive && wasSupported && !supported;
       const justLanded = wasActive && !wasSupported && ground;
-      const impactSpeed = previousVy;
+      if (justLaunched) airPeakY = pos.y;
+      if (!supported) airPeakY = Math.max(airPeakY ?? pos.y, pos.y);
+      const fallHeight = justLanded ? Math.max(0, (airPeakY ?? pos.y) - pos.y) : 0;
+      if (supported) airPeakY = null;
       const wanted = moving
         ? Math.atan2(-motion.x, -motion.z)
         : wish.lengthSq() > 0.05
@@ -357,24 +391,28 @@ export function createAvatar(world) {
         if (justLanded) {
           airSequence = null;
           airSequenceFinished = true;
-          landingSequence = impactSpeed < -5.2 && motionActions.has('landing');
+          landingSequence = fallHeight >= MIN_LANDING_FALL_HEIGHT && motionActions.has('landing');
           landingSequenceFinished = !landingSequence;
         }
 
         let wantedMotion = null;
         if (landingSequence && !landingSequenceFinished) wantedMotion = 'landing';
         else if (!supported) {
-          const holdTakeoffPose = airSequence && airSequenceFinished && velocity.y > -0.5;
+          const holdTakeoffPose = airSequence === 'flip' && airSequenceFinished && velocity.y > -0.5;
           wantedMotion = airSequence && (!airSequenceFinished || holdTakeoffPose) ? airSequence : 'falling';
         } else {
           airSequence = null;
           airSequenceFinished = true;
-          if (moving && (sprinting || onWall)) wantedMotion = 'fastRun';
+          if (moving) {
+            wantedMotion = sprinting || onWall
+              ? 'fastRun'
+              : (motionActions.has('walk') ? 'walk' : null);
+          }
         }
-        setMotion(wantedMotion);
-        if (currentMotion === 'fastRun') {
-          const runAction = motionActions.get('fastRun');
-          runAction?.setEffectiveTimeScale(cycleRate * runAction.getClip().duration);
+        setMotion(wantedMotion, false, justLanded ? 0.08 : 0.22);
+        if (currentMotion === 'fastRun' || currentMotion === 'walk') {
+          const locomotionAction = motionActions.get(currentMotion);
+          locomotionAction?.setEffectiveTimeScale(cycleRate * locomotionAction.getClip().duration);
         }
         motionMixer.update(dt);
         motionBlend = T.MathUtils.damp(motionBlend, currentMotion ? 1 : 0, currentMotion ? 11 : 14, dt);
