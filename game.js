@@ -1,4 +1,4 @@
-import {createAvatar} from './assets/player-avatar.js?v=shiota-user-fbx-9';
+import {createAvatar} from './assets/player-avatar.js?v=shiota-user-fbx-10';
 import * as T from './three.js';
 import {mapEditor} from './assets/map-editor.js?v=city-2x';
 import {mergeGeometries} from './utils/BufferGeometryUtils.js';
@@ -169,10 +169,10 @@ function placeBounceBubbles(){
 
 }
 function slabNear(p,extra=.13){return airBlocks.filter(b=>Math.hypot(p.x-b.x,p.z-b.z)<Math.hypot(b.w,b.d)*.55+1).filter(b=>{const c=Math.cos(b.g.rotation.y),s=Math.sin(b.g.rotation.y),x=p.x-b.x,z=p.z-b.z;return Math.abs(x*c-z*s)<b.w*.44+extra&&Math.abs(x*s+z*c)<b.d*.42+extra;});}
-// Increase horizontal travel speeds without changing the two-second buildup or jump height.
-const SPEED_MULTIPLIER=1.5;
-const WALK_SPEED=14.7*SPEED_MULTIPLIER, RUN_SPEED=21.9*SPEED_MULTIPLIER, BUILDUP_TIME=2;
-const WALK_START_SPEED=7.8*SPEED_MULTIPLIER, RUN_START_SPEED=10.5*SPEED_MULTIPLIER;
+// Preserve the 1.5x baseline and two-second buildup; reduce ordinary walking alone by 25%.
+const SPEED_MULTIPLIER=1.5, WALK_SPEED_FACTOR=0.75;
+const WALK_SPEED=14.7*SPEED_MULTIPLIER*WALK_SPEED_FACTOR, RUN_SPEED=21.9*SPEED_MULTIPLIER, BUILDUP_TIME=2;
+const WALK_START_SPEED=7.8*SPEED_MULTIPLIER*WALK_SPEED_FACTOR, RUN_START_SPEED=10.5*SPEED_MULTIPLIER;
 const WALL_KICK_SPEED=13.4*SPEED_MULTIPLIER;
 const BOUNCE_MIN_SPEED=9.8*SPEED_MULTIPLIER, BOUNCE_MAX_SPEED=15.6*SPEED_MULTIPLIER, BOUNCE_SPEED_GAIN=2.2*SPEED_MULTIPLIER;
 let moveBuildup=0, bubbleRebound=null;
