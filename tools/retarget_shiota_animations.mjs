@@ -10,7 +10,6 @@ const sourceFolder = path.join(root, 'примеры анимации');
 const outputPath = path.resolve(process.argv[2] || path.join(root, 'assets', 'shiota-animations-mixamo.json'));
 
 const clipsToBuild = [
-  ['falling', 'Falling Idle1.fbx'],
   ['fastRun', 'Fast Run1.fbx'],
   ['landing', 'Hard Landing1.fbx'],
   ['jump', 'Running Jump1.fbx'],
@@ -236,6 +235,52 @@ function closeLoop(clip) {
   }
 }
 
+function splitClipAt(clip, splitTime) {
+  if (!(splitTime > 0 && splitTime < clip.duration)) throw new Error(`Cannot split ${clip.name} at ${splitTime}`);
+
+  const firstTracks = [];
+  const secondTracks = [];
+  for (const sourceTrack of clip.tracks) {
+    const valueSize = sourceTrack.getValueSize();
+    const boundary = Array.from(sourceTrack.createInterpolant(
+      new sourceTrack.values.constructor(valueSize),
+    ).evaluate(splitTime));
+    const beforeTimes = [];
+    const beforeValues = [];
+    const afterTimes = [0];
+    const afterValues = [...boundary];
+
+    for (let key = 0; key < sourceTrack.times.length; key++) {
+      const time = sourceTrack.times[key];
+      const start = key * valueSize;
+      if (time < splitTime - 1e-6) {
+        beforeTimes.push(time);
+        beforeValues.push(...sourceTrack.values.slice(start, start + valueSize));
+      } else if (time > splitTime + 1e-6) {
+        afterTimes.push(time - splitTime);
+        afterValues.push(...sourceTrack.values.slice(start, start + valueSize));
+      }
+    }
+
+    beforeTimes.push(splitTime);
+    beforeValues.push(...boundary);
+    const firstTrack = sourceTrack.clone();
+    firstTrack.times = new sourceTrack.times.constructor(beforeTimes);
+    firstTrack.values = new sourceTrack.values.constructor(beforeValues);
+    firstTracks.push(firstTrack);
+
+    const secondTrack = sourceTrack.clone();
+    secondTrack.times = new sourceTrack.times.constructor(afterTimes);
+    secondTrack.values = new sourceTrack.values.constructor(afterValues);
+    secondTracks.push(secondTrack);
+  }
+
+  return {
+    first: new T.AnimationClip('jump', splitTime, firstTracks),
+    second: new T.AnimationClip('falling', clip.duration - splitTime, secondTracks),
+  };
+}
+
 async function main() {
   // Retargeting needs no pixels. Stub image loading for embedded FBX media in headless Node.
   globalThis.self = globalThis;
@@ -274,13 +319,23 @@ async function main() {
     // Bind FBX tracks on the hierarchy and retain the skeleton for rest-relative retargeting.
     source.skeleton = sourceMesh.skeleton;
     const clip = retargetClipFromRest(target, source, sourceMesh.skeleton, sourceClip, boneNames, id);
-    if (id === 'fastRun' || id === 'falling') closeLoop(clip);
+    if (id === 'fastRun') closeLoop(clip);
     clip.name = id;
     const stableIndex = runtimeClipOrder.indexOf(id) + 1;
     clip.uuid = `fb160000-0000-4000-8000-${String(stableIndex).padStart(12, '0')}`;
     if (!clip.tracks.length) throw new Error(`${filename} did not map to Shiota’s skeleton`);
-    retargetedClips[id] = clip.toJSON();
-    console.log(`${filename}: ${clip.tracks.length} mapped tracks, ${clip.duration.toFixed(2)} s`);
+
+    if (id === 'jump') {
+      const { first, second } = splitClipAt(clip, clip.duration * 0.5);
+      first.uuid = `fb160000-0000-4000-8000-${String(runtimeClipOrder.indexOf('jump') + 1).padStart(12, '0')}`;
+      second.uuid = `fb160000-0000-4000-8000-${String(runtimeClipOrder.indexOf('falling') + 1).padStart(12, '0')}`;
+      retargetedClips.jump = first.toJSON();
+      retargetedClips.falling = second.toJSON();
+      console.log(`${filename}: ${clip.tracks.length} mapped tracks; split into jump ${first.duration.toFixed(2)} s and falling ${second.duration.toFixed(2)} s`);
+    } else {
+      retargetedClips[id] = clip.toJSON();
+      console.log(`${filename}: ${clip.tracks.length} mapped tracks, ${clip.duration.toFixed(2)} s`);
+    }
   }
 
   const clips = Object.fromEntries(runtimeClipOrder.map(id => [
@@ -291,7 +346,7 @@ async function main() {
     format: 'three-animation-clips',
     version: 1,
     sourceModel: 'assets/Shiota.glb',
-    retargetedFrom: 'User-authored FBX actions converted as bind-relative world-space pose deltas; landing trimmed to contact with vertical hip motion preserved; existing Blender flip retained',
+    retargetedFrom: 'User-authored FBX actions converted as bind-relative world-space pose deltas; falling is the second half of the regular jump; landing trimmed to contact with vertical hip motion preserved; existing Blender flip retained',
     clips,
   };
   await fs.writeFile(outputPath, JSON.stringify(output));

@@ -18,4 +18,4 @@ window.gameBoot={stage:'starting',timer:0,show(message){document.getElementById(
 document.getElementById('reload-game').onclick=function(e){e.preventDefault();location.reload();};
 window.gameBoot.timer=setTimeout(function(){if(gameBoot.stage==='starting')gameBoot.error('3D-движок не загрузился. Откройте живое превью игры или перезагрузите страницу.');else if(gameBoot.stage==='loading')document.getElementById('loading').textContent='Загрузка города занимает больше времени, чем обычно…';},22000);
 window.addEventListener('error',function(e){if((e.target&&e.target.id==='game-script')||(gameBoot.stage==='starting'&&e.message))gameBoot.error('Файлы движка не загрузились. Откройте живое превью игры и попробуйте ещё раз.');},true);
-</script><script id="game-script" type="module" src="game.js?v=shiota-user-fbx-4"></script></body></html>
+</script><script id="game-script" type="module" src="game.js?v=shiota-user-fbx-5"></script></body></html>

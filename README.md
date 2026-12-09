@@ -7,9 +7,9 @@ The game keeps Shiota's original 103-bone VRoid `J_Bip` rig and skin weights. Th
 The five runtime roles remain stable:
 
 - `fastRun` — `Fast Run1.fbx`; looped while sprinting or running on a wall.
-- `falling` — `Falling Idle1.fbx`; looped during longer falls.
+- `falling` — the second half of `Running Jump1.fbx`; plays once after takeoff and holds its final airborne pose.
 - `landing` — `Hard Landing1.fbx`; one-shot after a forceful impact.
-- `jump` — `Running Jump1.fbx`; only the first half plays on a regular takeoff, then the pose switches to `falling`.
+- `jump` — `Running Jump1.fbx`; the first half plays on a regular takeoff, then its second half becomes `falling` if the player remains airborne.
 - `flip` — retained from the Blender-authored Shiota clip pack; one-shot for a fast sprint jump.
 
 The procedural gait still handles ordinary movement and remains the fallback if the clip pack cannot be loaded.
