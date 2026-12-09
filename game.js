@@ -1,4 +1,5 @@
-import {createAvatar} from './assets/player-avatar.js?v=shiota-user-fbx-11';
+import {createAvatar} from './assets/player-avatar.js?v=shiota-user-fbx-12';
+import {createMultiplayer} from './assets/multiplayer.js?v=radmin-lan-1';
 import * as T from './three.js';
 import {mapEditor} from './assets/map-editor.js?v=city-2x';
 import {mergeGeometries} from './utils/BufferGeometryUtils.js';
@@ -482,6 +483,8 @@ function physicsStep(dt){clock+=dt;updateGlass();kickFX=Math.max(0,kickFX-dt);tr
 if(location.search.includes('debug=1'))window.cityDebug=()=>({p:pos.toArray(),ground,active,mode,yaw,pitch,clock,wallRun:!!wallContact,skyBlocks:airBlocks.length,bounceBubbles:bounce.list.length,avatarReady:avatar.ready,thirdPerson,interiorBatches:interiorRender.length,nearRooms:interiorRender.filter(o=>o.ins.visible).length,roofs:roofs?.length,triangles:renderer.info.render.triangles});
 let waterView=false;const waterButton=$('#view-water');waterButton.onclick=()=>{waterView=!waterView;waterButton.textContent=waterView?'Вернуться к панораме':'Посмотреть воду вблизи';};
 const avatar=createAvatar(world), cameraBack=new T.Vector3();
+const multiplayerStatus=$('#multiplayer-status');
+const multiplayer=createMultiplayer(world,createAvatar,(text,connected=false)=>{multiplayerStatus.textContent=text;multiplayerStatus.dataset.connected=String(connected);});
 let wallCameraUntil=0;
 let last=performance.now();function tick(t){requestAnimationFrame(tick);restoreGlass(t);const elapsed=t-last;let dt=Math.min(.034,elapsed*.001);last=t;
  if(!ready||contextLost||visualFailed)return;
@@ -495,6 +498,7 @@ let last=performance.now();function tick(t){requestAnimationFrame(tick);restoreG
  else if(waterView){camera.position.set(-24,2.1,60);camera.lookAt(4,.2,3);}
  else{const k=ready?Math.sin(t*.00014):0;camera.position.set((174+k*12)*2.5,151*2.5,(138-k*8)*2.5);camera.lookAt(-2.5,117.5,-292.5);}
  avatar.update({active:active&&ready&&thirdPerson,pos,frame:wallFrame,wish,yaw,velocity:vel,ground,onWall:!!wallContact,kick:kickFX,sprinting:running,dt});
+ multiplayer.update(dt,{active:active&&ready,pos,frame:wallFrame,wish,yaw,velocity:vel,ground,onWall:!!wallContact,kick:kickFX,sprinting:running});
  if(avatar.landingLocked){edgeTurn=0;lastPointer=null;}
  if(ready){if(!active&&!editor.openNow&&clock===0)drift(t*.00032);const radius=touch?396:620;for(const m of city){const d=m.geometry.boundingBox.distanceToPoint(camera.position),l=m.userData.layer;m.visible=l===3?(active&&d<164):!active||d<radius;}for(const o of interiorRender)o.ins.visible=active&&o.bound.distanceToPoint(camera.position)<(touch?110:166);for(const b of airBlocks)b.mesh.visible=b.mesh.position.distanceToSquared(camera.position)<(active?(touch?428:710)**2:1300**2);}
  try{

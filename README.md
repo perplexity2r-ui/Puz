@@ -15,6 +15,17 @@ The six runtime roles are:
 
 Runtime animation playback is scaled to 56.25% of the authored speed (a further 25% slowdown from the previous 75% setting). Ordinary walking speed is reduced by 25% from the prior 1.5× baseline; run/sprint speeds and the two-second buildup remain unchanged. The procedural gait remains the fallback if the animation pack is unavailable.
 
+## Multiplayer over Radmin VPN
+
+The game includes a small Python HTTP/WebSocket relay for up to eight players. It relays player positions and movement/animation state; each browser still simulates its own physics and progress. The relay is intended only for a private, trusted Radmin VPN—do not expose its port to the public internet.
+
+1. All players join the same Radmin VPN network.
+2. The host runs `Start-Windows.bat` (or `python3 start.py`). Python 3 must be installed; Node.js is not required. The server listens on port 8000 on the network interfaces.
+3. The host shares their Radmin VPN IPv4 address. Other players open `http://<Radmin-VPN-IP>:8000` in a browser; they should see the multiplayer status turn online.
+4. If Windows Firewall asks, allow Python on the Radmin VPN network.
+
+Players must open the host's URL, not their own local copy, so everyone connects to the same relay and loads the same game assets. If the multiplayer indicator stays offline, check that the host's server is running and all players are in the same Radmin VPN network.
+
 To rebuild the runtime pack from the five FBX actions, install Node dependencies and run:
 
 ```sh

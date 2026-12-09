@@ -34,6 +34,7 @@ export function createAvatar(world) {
 
   let loaded = false;
   let failed = false;
+  let disposed = false;
   let motionMixer = null;
   let motionActions = new Map();
   let motionBones = [];
@@ -100,17 +101,19 @@ export function createAvatar(world) {
 
   async function loadMotionClips(scene) {
     try {
-      const response = await fetch(new URL('./shiota-animations.json?v=shiota-user-fbx-11', import.meta.url));
+      const response = await fetch(new URL('./shiota-animations.json?v=shiota-user-fbx-12', import.meta.url));
       if (!response.ok) throw new Error(`Animation pack: HTTP ${response.status}`);
       const data = await response.json();
+      if (disposed) return;
       if (data.format !== 'three-animation-clips' || data.version !== 1) throw new Error('Unsupported animation pack');
       prepareMotionRig(scene, data);
     } catch (error) {
-      console.warn('Анимации Shiota не загрузились; используем процедурные движения', error);
+      if (!disposed) console.warn('Анимации Shiota не загрузились; используем процедурные движения', error);
     }
   }
 
   const done = ({ scene }) => {
+    if (disposed) return;
     scene.rotation.y = Math.PI;
     scene.updateMatrixWorld(true);
     const bounds = new T.Box3().setFromObject(scene, true);
@@ -285,6 +288,12 @@ export function createAvatar(world) {
       previousVy = 0;
       airPeakY = null;
       setMotion(null, false, 0.08);
+    },
+    destroy() {
+      disposed = true;
+      pivot.visible = false;
+      world.remove(pivot);
+      motionMixer?.stopAllAction();
     },
     update({ active, pos, frame, wish, yaw, velocity, ground, onWall, kick, sprinting, dt }) {
       pivot.visible = active;
