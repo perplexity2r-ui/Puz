@@ -441,7 +441,8 @@ fn move_player(
 
     let old_y = state.position.y;
     state.velocity.y -= GRAVITY * dt;
-    state.position += state.velocity * dt;
+    let displacement = state.velocity * dt;
+    state.position += displacement;
     state.grounded = false;
 
     if state.velocity.y <= 0.0 {
