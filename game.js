@@ -1,4 +1,4 @@
-import {createAvatar} from './assets/player-avatar.js?v=shiota-user-fbx-3';
+import {createAvatar} from './assets/player-avatar.js?v=shiota-user-fbx-4';
 import * as T from './three.js';
 import {mapEditor} from './assets/map-editor.js?v=city-2x';
 import {mergeGeometries} from './utils/BufferGeometryUtils.js';
@@ -180,7 +180,7 @@ const WALL_LOW=-.025,WALL_HIGH=Math.cos(T.MathUtils.degToRad(48));
 const worldUp=new T.Vector3(0,1,0), wallUp=new T.Vector3(0,1,0), wantedUp=new T.Vector3(), wallFrame=new T.Quaternion();
 let airSpeed=WALK_SPEED,running=false,wallContact=null,wallCooldown=0,wallRoll=0,kickFX=0,kickTilt=0;
 const wallBadge=$('#wall-mode'), wallProbe=new T.Vector3(), wallDir=new T.Vector3(), wallTangent=new T.Vector3(), wallFlat=new T.Vector3();
-function reset(v=checkpoint){bubbleRebound=null;moveBuildup=0;jump=false;pos.copy(v);pos.y+=.10;vel.set(0,0,0);ground=false;support=null;airSpeed=WALK_SPEED;running=false;wallContact=null;wallCooldown=0;wallRoll=0;kickFX=0;inspect(pos);}
+function reset(v=checkpoint){avatar.cancelLanding();bubbleRebound=null;moveBuildup=0;jump=false;pos.copy(v);pos.y+=.10;vel.set(0,0,0);ground=false;support=null;airSpeed=WALK_SPEED;running=false;wallContact=null;wallCooldown=0;wallRoll=0;kickFX=0;inspect(pos);}
 function geometry(buffer){const dv=new DataView(buffer);if(dv.getUint32(0,true)!==0x4c425542)throw Error('Invalid city asset');let p=8;const n=dv.getUint32(4,true);
  for(let i=0;i<n;i++){let layer=dv.getUint8(p),wide=dv.getUint8(p+1),vc=dv.getUint32(p+4,true),ic=dv.getUint32(p+8,true);p+=12;const xyz=new Float32Array(vc*3);for(let f=0;f<xyz.length;f++,p+=2)xyz[f]=dv.getInt16(p,true)*CITY_SCALE/40;
   const color=new Uint8Array(buffer,p,vc*3).slice();p+=vc*3;const index=wide?new Uint32Array(ic):new Uint16Array(ic);for(let f=0;f<ic;f++,p+=wide?4:2)index[f]=wide?dv.getUint32(p,true):dv.getUint16(p,true);
@@ -204,9 +204,9 @@ const embedded=window.parent!==window;
 let bubbleTool=false,lastPlacement=-Infinity,placedSerial=0;
 const bubbleToggle=$('#bubble-tool'),bubbleFire=$('#bubble-fire'),bubbleAim=new T.Vector3(),bubbleEye=new T.Vector3(),bubbleProbe=new T.Vector3();
 function updateBubbleTool(){bubbleToggle.hidden=!active;bubbleToggle.setAttribute('aria-pressed',String(bubbleTool));bubbleFire.hidden=!active||!bubbleTool;document.body.classList.toggle('bubble-equipped',active&&bubbleTool);}
-function toggleBubbleTool(){if(!active)return;bubbleTool=!bubbleTool;updateBubbleTool();}
+function toggleBubbleTool(){if(!active||avatar.landingLocked)return;bubbleTool=!bubbleTool;updateBubbleTool();}
 function placeBubble(){
- if(!active||!bubbleTool||clock-lastPlacement<.4)return;
+ if(!active||avatar.landingLocked||!bubbleTool||clock-lastPlacement<.4)return;
  camera.getWorldDirection(bubbleAim);bubbleEye.copy(pos).addScaledVector(wallUp,1.64);
  const radius=.95;inspect(pos);
  const hit=trace(bubbleEye,bubbleAim,3.15),reach=Math.min(1.85,hit?hit.distance-radius-.16:1.85);
@@ -227,7 +227,7 @@ function placeBubble(){
 bubbleToggle.onclick=toggleBubbleTool;bubbleFire.onclick=placeBubble;
 let thirdPerson=true;
 const cameraToggle=$('#camera-toggle');
-function toggleCamera(){if(!active)return;thirdPerson=!thirdPerson;cameraToggle.textContent=`Вид: ${thirdPerson?'3-е':'1-е'} лицо · V`;}
+function toggleCamera(){if(!active||avatar.landingLocked)return;thirdPerson=!thirdPerson;cameraToggle.textContent=`Вид: ${thirdPerson?'3-е':'1-е'} лицо · V`;}
 cameraToggle.onclick=toggleCamera;
 function updateMouseUI(){
  cameraToggle.hidden=!active;updateBubbleTool();
@@ -248,7 +248,7 @@ function freeLook(){
  if(active){mode='free';lastPointer=null;edgeTurn=0;updateMouseUI();alertText('Свободный обзор: двигай мышью над игрой. Esc — пауза.',5);}
 }
 function lockMouse(){
- if(!ready||touch||pendingLock||document.pointerLockElement===canvas)return;
+ if(!ready||touch||pendingLock||avatar.landingLocked||document.pointerLockElement===canvas)return;
  if(!active)enter('free');
  pendingLock=true;lockTimer=setTimeout(freeLook,1200);
  try{
@@ -263,7 +263,7 @@ document.addEventListener('pointerlockchange',()=>{
  else if(mode==='locked')pause();
 });
 document.addEventListener('pointerlockerror',freeLook);
-function look(dx,dy){yaw-=dx*.00265;pitch=T.MathUtils.clamp(pitch-dy*.00265,-1.4,1.4);}
+function look(dx,dy){if(avatar.landingLocked)return;yaw-=dx*.00265;pitch=T.MathUtils.clamp(pitch-dy*.00265,-1.4,1.4);}
 document.addEventListener('mousemove',e=>{if(active&&mode==='locked')look(e.movementX,e.movementY);});
 canvas.onpointerdown=e=>{
  if(active&&bubbleTool&&mode==='locked'&&e.button===0){placeBubble();return;}
@@ -282,13 +282,13 @@ canvas.onpointermove=e=>{
 canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=e=>{if(pointerId===e.pointerId){pointerId=null;lastPointer=null;edgeTurn=0;}};
 canvas.onpointerleave=()=>{if(pointerId===null){lastPointer=null;edgeTurn=0;}};
 updateMouseUI();
-function key(k){if(!active)return;keys.add(k);if(k==='Space')jump=true;if(k==='KeyR'){reset();alertText('Вернулся к последней безопасной точке');}}
+function key(k){if(!active||(avatar.landingLocked&&k!=='KeyR'))return;keys.add(k);if(k==='Space')jump=true;if(k==='KeyR'){reset();alertText('Вернулся к последней безопасной точке');}}
 function openGlassExit(){
  const eye=new T.Vector3().copy(pos).addScaledVector(wallUp,1.45),aim=camera.getWorldDirection(new T.Vector3());
  inspect(pos);const hit=trace(eye,aim,3);
  if(hit?.object.userData.glassCollider)stressGlass(hit,true);else alertText('Наведи прицел на стекло рядом с тобой',1.1);
 }
-window.onkeydown=e=>{if(e.ctrlKey||e.metaKey||e.altKey)return;if(active&&e.code==='Escape'){e.preventDefault();pause();return;}if(active&&e.code==='KeyX'&&!e.repeat){openGlassExit();return;}if(active&&e.code==='KeyG'&&!e.repeat){toggleBubbleTool();return;}if(active&&e.code==='KeyE'&&!e.repeat&&bubbleTool){placeBubble();return;}if(active&&e.code==='KeyV'&&!e.repeat){e.preventDefault();toggleCamera();return;}if(active&&e.code==='KeyF'&&!e.repeat){lockMouse();return;}if(active&&(e.code==='Space'||e.code.startsWith('Arrow')))e.preventDefault();if(!e.repeat)key(e.code);};window.onkeyup=e=>keys.delete(e.code);window.onblur=()=>{keys.clear();jump=false;lastPointer=null;edgeTurn=0;};
+window.onkeydown=e=>{if(e.ctrlKey||e.metaKey||e.altKey)return;if(active&&e.code==='Escape'){e.preventDefault();pause();return;}if(active&&avatar.landingLocked&&e.code!=='KeyR'){if(e.code==='Space'||e.code.startsWith('Arrow'))e.preventDefault();return;}if(active&&e.code==='KeyX'&&!e.repeat){openGlassExit();return;}if(active&&e.code==='KeyG'&&!e.repeat){toggleBubbleTool();return;}if(active&&e.code==='KeyE'&&!e.repeat&&bubbleTool){placeBubble();return;}if(active&&e.code==='KeyV'&&!e.repeat){e.preventDefault();toggleCamera();return;}if(active&&e.code==='KeyF'&&!e.repeat){lockMouse();return;}if(active&&(e.code==='Space'||e.code.startsWith('Arrow')))e.preventDefault();if(!e.repeat)key(e.code);};window.onkeyup=e=>keys.delete(e.code);window.onblur=()=>{keys.clear();jump=false;lastPointer=null;edgeTurn=0;};
 for(const b of document.querySelectorAll('[data-key]')){b.onpointerdown=e=>{b.setPointerCapture(e.pointerId);key(b.dataset.key);};b.onpointerup=b.onpointercancel=()=>keys.delete(b.dataset.key);}
 function resize(){renderer.setSize(innerWidth,innerHeight,false);camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();}addEventListener('resize',resize);resize();
 function findWall(){
@@ -394,6 +394,7 @@ function physics(dt){
  while(remaining>1e-6){const step=Math.min(remaining,1/120,.11/(Math.max(RUN_SPEED,vel.length())+2));physicsStep(step);remaining-=step;}
 }
 function physicsStep(dt){clock+=dt;updateGlass();kickFX=Math.max(0,kickFX-dt);trailStart.copy(pos);drift(clock);wallCooldown=Math.max(0,wallCooldown-dt);
+ if(avatar.landingLocked){jump=false;wish.set(0,0,0);vel.set(0,0,0);running=false;wallContact=null;return;}
  f.set(-Math.sin(yaw),0,-Math.cos(yaw));r.set(Math.cos(yaw),0,-Math.sin(yaw));wish.set(0,0,0);
  if(keys.has('KeyW')||keys.has('ArrowUp'))wish.add(f);if(keys.has('KeyS')||keys.has('ArrowDown'))wish.sub(f);if(keys.has('KeyA')||keys.has('ArrowLeft'))wish.sub(r);if(keys.has('KeyD')||keys.has('ArrowRight'))wish.add(r);wish.normalize();
  const runHeld=keys.has('ShiftLeft')||keys.has('ShiftRight');
@@ -494,6 +495,7 @@ let last=performance.now();function tick(t){requestAnimationFrame(tick);restoreG
  else if(waterView){camera.position.set(-24,2.1,60);camera.lookAt(4,.2,3);}
  else{const k=ready?Math.sin(t*.00014):0;camera.position.set((174+k*12)*2.5,151*2.5,(138-k*8)*2.5);camera.lookAt(-2.5,117.5,-292.5);}
  avatar.update({active:active&&ready&&thirdPerson,pos,frame:wallFrame,wish,yaw,velocity:vel,ground,onWall:!!wallContact,kick:kickFX,sprinting:running,dt});
+ if(avatar.landingLocked){edgeTurn=0;lastPointer=null;}
  if(ready){if(!active&&!editor.openNow&&clock===0)drift(t*.00032);const radius=touch?396:620;for(const m of city){const d=m.geometry.boundingBox.distanceToPoint(camera.position),l=m.userData.layer;m.visible=l===3?(active&&d<164):!active||d<radius;}for(const o of interiorRender)o.ins.visible=active&&o.bound.distanceToPoint(camera.position)<(touch?110:166);for(const b of airBlocks)b.mesh.visible=b.mesh.position.distanceToSquared(camera.position)<(active?(touch?428:710)**2:1300**2);}
  try{
   if(!editor.openNow)bounce.update(active?clock:t*.001,camera.position);else for(const b of bounce.list)b.mesh.visible=true;

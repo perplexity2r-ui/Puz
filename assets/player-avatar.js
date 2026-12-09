@@ -82,6 +82,7 @@ export function createAvatar(world) {
     for (const [name, data] of Object.entries(serialized.clips || {})) {
       const clip = T.AnimationClip.parse(data);
       clip.name = name;
+      if (name === 'jump') clip.duration *= 0.5;
       const action = motionMixer.clipAction(clip);
       const looping = name === 'falling' || name === 'fastRun';
       action.setLoop(looping ? T.LoopRepeat : T.LoopOnce, looping ? Infinity : 1);
@@ -97,7 +98,7 @@ export function createAvatar(world) {
 
   async function loadMotionClips(scene) {
     try {
-      const response = await fetch(new URL('./shiota-animations.json?v=shiota-user-fbx-3', import.meta.url));
+      const response = await fetch(new URL('./shiota-animations.json?v=shiota-user-fbx-4', import.meta.url));
       if (!response.ok) throw new Error(`Animation pack: HTTP ${response.status}`);
       const data = await response.json();
       if (data.format !== 'three-animation-clips' || data.version !== 1) throw new Error('Unsupported animation pack');
@@ -269,11 +270,27 @@ export function createAvatar(world) {
   return {
     get ready() { return loaded; },
     get failed() { return failed; },
+    get landingLocked() { return landingSequence && !landingSequenceFinished; },
+    cancelLanding() {
+      airSequence = null;
+      airSequenceFinished = true;
+      landingSequence = false;
+      landingSequenceFinished = true;
+      wasActive = false;
+      wasSupported = false;
+      lastGround = false;
+      previousVy = 0;
+      setMotion(null, false, 0.08);
+    },
     update({ active, pos, frame, wish, yaw, velocity, ground, onWall, kick, sprinting, dt }) {
       pivot.visible = active;
       if (!active) {
         wasActive = false;
         wasSupported = false;
+        airSequence = null;
+        airSequenceFinished = true;
+        landingSequence = false;
+        landingSequenceFinished = true;
         setMotion(null);
         contacts['.L'].point = contacts['.R'].point = null;
         return;
@@ -364,7 +381,7 @@ export function createAvatar(world) {
         let wantedMotion = null;
         if (landingSequence && !landingSequenceFinished) wantedMotion = 'landing';
         else if (!supported) {
-          const holdTakeoffPose = airSequence && airSequenceFinished && velocity.y > -0.5;
+          const holdTakeoffPose = airSequence === 'flip' && airSequenceFinished && velocity.y > -0.5;
           wantedMotion = airSequence && (!airSequenceFinished || holdTakeoffPose) ? airSequence : 'falling';
         } else {
           airSequence = null;
