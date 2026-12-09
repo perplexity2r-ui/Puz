@@ -2,6 +2,8 @@ import * as T from 'three';
 import { GLTFLoader } from './GLTFLoader.js';
 import { clone as cloneSkinnedRig } from './three-addons/SkeletonUtils.js';
 
+const MIN_LANDING_FALL_HEIGHT = 10; // World units are metres.
+
 export function createAvatar(world) {
   const pivot = new T.Group();
   const orientation = new T.Group();
@@ -98,7 +100,7 @@ export function createAvatar(world) {
 
   async function loadMotionClips(scene) {
     try {
-      const response = await fetch(new URL('./shiota-animations.json?v=shiota-user-fbx-10', import.meta.url));
+      const response = await fetch(new URL('./shiota-animations.json?v=shiota-user-fbx-11', import.meta.url));
       if (!response.ok) throw new Error(`Animation pack: HTTP ${response.status}`);
       const data = await response.json();
       if (data.format !== 'three-animation-clips' || data.version !== 1) throw new Error('Unsupported animation pack');
@@ -189,6 +191,7 @@ export function createAvatar(world) {
   let wasSupported = false;
   let sprintWeight = 0;
   let previousVy = 0;
+  let airPeakY = null;
   let landingWeight = 0;
   function pose(name, x, y, z, dt) {
     const joint = joints.get(name);
@@ -280,6 +283,7 @@ export function createAvatar(world) {
       wasSupported = false;
       lastGround = false;
       previousVy = 0;
+      airPeakY = null;
       setMotion(null, false, 0.08);
     },
     update({ active, pos, frame, wish, yaw, velocity, ground, onWall, kick, sprinting, dt }) {
@@ -291,6 +295,7 @@ export function createAvatar(world) {
         airSequenceFinished = true;
         landingSequence = false;
         landingSequenceFinished = true;
+        airPeakY = null;
         setMotion(null);
         contacts['.L'].point = contacts['.R'].point = null;
         return;
@@ -306,7 +311,10 @@ export function createAvatar(world) {
       const cycleRate = T.MathUtils.clamp(speed / 4.4, 0.90, 4.125);
       const justLaunched = wasActive && wasSupported && !supported;
       const justLanded = wasActive && !wasSupported && ground;
-      const impactSpeed = previousVy;
+      if (justLaunched) airPeakY = pos.y;
+      if (!supported) airPeakY = Math.max(airPeakY ?? pos.y, pos.y);
+      const fallHeight = justLanded ? Math.max(0, (airPeakY ?? pos.y) - pos.y) : 0;
+      if (supported) airPeakY = null;
       const wanted = moving
         ? Math.atan2(-motion.x, -motion.z)
         : wish.lengthSq() > 0.05
@@ -374,7 +382,7 @@ export function createAvatar(world) {
         if (justLanded) {
           airSequence = null;
           airSequenceFinished = true;
-          landingSequence = impactSpeed < -5.2 && motionActions.has('landing');
+          landingSequence = fallHeight >= MIN_LANDING_FALL_HEIGHT && motionActions.has('landing');
           landingSequenceFinished = !landingSequence;
         }
 

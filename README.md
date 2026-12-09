@@ -9,7 +9,7 @@ The six runtime roles are:
 - `walk` — `Walking1.fbx`; looped during ordinary movement.
 - `fastRun` — `Fast Run1.fbx`; looped while sprinting or running on a wall.
 - `falling` — restored from `Falling Idle1.fbx`; looped during longer falls.
-- `landing` — `Hard Landing1.fbx`; one-shot after a forceful impact.
+- `landing` — `Hard Landing1.fbx`; one-shot recovery only after a fall of 10 m or more.
 - `jump` — `Running Jump1.fbx`; the first half plays on a regular takeoff, then transitions to `falling` if the player remains airborne.
 - `flip` — retained from the Blender-authored Shiota clip pack; one-shot for a fast sprint jump.
 
