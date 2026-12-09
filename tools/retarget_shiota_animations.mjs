@@ -10,11 +10,13 @@ const sourceFolder = path.join(root, 'примеры анимации');
 const outputPath = path.resolve(process.argv[2] || path.join(root, 'assets', 'shiota-animations-mixamo.json'));
 
 const clipsToBuild = [
+  ['falling', 'Falling Idle1.fbx'],
   ['fastRun', 'Fast Run1.fbx'],
   ['landing', 'Hard Landing1.fbx'],
   ['jump', 'Running Jump1.fbx'],
+  ['walk', 'Walking1.fbx'],
 ];
-const runtimeClipOrder = ['fastRun', 'falling', 'landing', 'flip', 'jump'];
+const runtimeClipOrder = ['fastRun', 'falling', 'landing', 'flip', 'jump', 'walk'];
 
 function withoutImages(glb) {
   let offset = 12;
@@ -301,22 +303,17 @@ async function main() {
     // Bind FBX tracks on the hierarchy and retain the skeleton for rest-relative retargeting.
     source.skeleton = sourceMesh.skeleton;
     const clip = retargetClipFromRest(target, source, sourceMesh.skeleton, sourceClip, boneNames, id);
-    if (id === 'fastRun') closeLoop(clip);
+    if (id === 'fastRun' || id === 'falling' || id === 'walk') closeLoop(clip);
     clip.name = id;
     const stableIndex = runtimeClipOrder.indexOf(id) + 1;
     clip.uuid = `fb160000-0000-4000-8000-${String(stableIndex).padStart(12, '0')}`;
     if (!clip.tracks.length) throw new Error(`${filename} did not map to Shiota’s skeleton`);
 
     if (id === 'jump') {
-      const midpoint = clip.duration * 0.5;
-      const jump = sliceClip(clip, 0, midpoint, 'jump');
-      const falling = sliceClip(clip, clip.duration * 0.25, clip.duration * 0.75, 'falling');
-      closeLoop(falling);
+      const jump = sliceClip(clip, 0, clip.duration * 0.5, 'jump');
       jump.uuid = `fb160000-0000-4000-8000-${String(runtimeClipOrder.indexOf('jump') + 1).padStart(12, '0')}`;
-      falling.uuid = `fb160000-0000-4000-8000-${String(runtimeClipOrder.indexOf('falling') + 1).padStart(12, '0')}`;
       retargetedClips.jump = jump.toJSON();
-      retargetedClips.falling = falling.toJSON();
-      console.log(`${filename}: ${clip.tracks.length} mapped tracks; jump ${jump.duration.toFixed(2)} s, seamless middle falling loop ${falling.duration.toFixed(2)} s`);
+      console.log(`${filename}: ${clip.tracks.length} mapped tracks; takeoff jump trimmed to ${jump.duration.toFixed(2)} s`);
     } else {
       retargetedClips[id] = clip.toJSON();
       console.log(`${filename}: ${clip.tracks.length} mapped tracks, ${clip.duration.toFixed(2)} s`);
@@ -331,7 +328,7 @@ async function main() {
     format: 'three-animation-clips',
     version: 1,
     sourceModel: 'assets/Shiota.glb',
-    retargetedFrom: 'User-authored FBX actions converted as bind-relative world-space pose deltas; falling is a seamless loop from the central 25%-75% of the regular jump; landing trimmed to contact with vertical hip motion preserved; existing Blender flip retained',
+    retargetedFrom: 'User-authored FBX actions converted as bind-relative world-space pose deltas; falling restored from Falling Idle1 and walk added from Walking1; loop seams closed; landing trimmed to contact with vertical hip motion preserved; existing Blender flip retained',
     clips,
   };
   await fs.writeFile(outputPath, JSON.stringify(output));
