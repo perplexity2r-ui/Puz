@@ -13,7 +13,7 @@ The six runtime roles are:
 - `jump` — `Running Jump1.fbx`; the first half plays on a regular takeoff, then transitions to `falling` if the player remains airborne.
 - `flip` — retained from the Blender-authored Shiota clip pack; one-shot for a fast sprint jump.
 
-The procedural gait still handles ordinary movement when the animation pack is unavailable.
+Runtime animation playback is scaled to 75% of the authored speed (25% slower); this does not change movement physics or the 1.5× movement-speed multiplier. The procedural gait remains the fallback if the animation pack is unavailable.
 
 To rebuild the runtime pack from the five FBX actions, install Node dependencies and run:
 
