@@ -45,7 +45,7 @@ export function createAvatar(world) {
   const loader = new GLTFLoader();
   const source = new URL('./Shiota-preview.glb?v=1', import.meta.url);
 
-  function setMotion(name, restart = false) {
+  function setMotion(name, restart = false, fadeDuration = 0.22) {
     const next = name ? motionActions.get(name) : null;
     if (name && !next) return;
     if (name === currentMotion && !restart) return;
@@ -56,10 +56,10 @@ export function createAvatar(world) {
       next.setEffectiveTimeScale(name === 'landing' ? 1.18 : 1);
       next.setEffectiveWeight(1);
       next.play();
-      if (previous && previous !== next) previous.crossFadeTo(next, 0.22, false);
-      else next.fadeIn(0.18);
+      if (previous && previous !== next) previous.crossFadeTo(next, fadeDuration, false);
+      else next.fadeIn(name === 'landing' ? Math.min(fadeDuration, 0.08) : 0.18);
     } else if (previous) {
-      previous.fadeOut(0.18);
+      previous.fadeOut(fadeDuration);
     }
     currentMotion = name || null;
   }
@@ -97,7 +97,7 @@ export function createAvatar(world) {
 
   async function loadMotionClips(scene) {
     try {
-      const response = await fetch(new URL('./shiota-animations.json?v=shiota-user-fbx-2', import.meta.url));
+      const response = await fetch(new URL('./shiota-animations.json?v=shiota-user-fbx-3', import.meta.url));
       if (!response.ok) throw new Error(`Animation pack: HTTP ${response.status}`);
       const data = await response.json();
       if (data.format !== 'three-animation-clips' || data.version !== 1) throw new Error('Unsupported animation pack');
@@ -371,7 +371,7 @@ export function createAvatar(world) {
           airSequenceFinished = true;
           if (moving && (sprinting || onWall)) wantedMotion = 'fastRun';
         }
-        setMotion(wantedMotion);
+        setMotion(wantedMotion, false, justLanded ? 0.08 : 0.22);
         if (currentMotion === 'fastRun') {
           const runAction = motionActions.get('fastRun');
           runAction?.setEffectiveTimeScale(cycleRate * runAction.getClip().duration);

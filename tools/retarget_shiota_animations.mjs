@@ -102,13 +102,30 @@ function boneDepth(bone) {
   return depth;
 }
 
-function retargetClipFromRest(target, source, sourceSkeleton, sourceClip, names) {
+function retargetClipFromRest(target, source, sourceSkeleton, sourceClip, names, id) {
   const fps = 30;
   const sourceBones = sourceSkeleton.bones;
   const targetBones = target.skeleton.bones;
   const sourceByName = new Map(sourceBones.map(bone => [bone.name, bone]));
   const targetOrder = [...targetBones].sort((a, b) => boneDepth(a) - boneDepth(b));
-  const frameCount = Math.max(2, Math.round(sourceClip.duration * fps));
+  const sourceHipName = names.J_Bip_C_Hips || 'J_Bip_C_Hips';
+  const sourceHipTrack = sourceClip.tracks.find(track => track.name === `${sourceHipName}.position`);
+  let sourceStartTime = 0;
+  if (id === 'landing' && sourceHipTrack) {
+    let lowestHip = Infinity;
+    const size = sourceHipTrack.getValueSize();
+    for (let frame = 0; frame < sourceHipTrack.times.length; frame++) {
+      const y = sourceHipTrack.values[frame * size + 1];
+      if (y < lowestHip) {
+        lowestHip = y;
+        sourceStartTime = sourceHipTrack.times[frame];
+      }
+    }
+    sourceStartTime = Math.min(sourceStartTime, Math.max(0, sourceClip.duration - 2 / fps));
+    console.log(`Landing contact pose starts at ${sourceStartTime.toFixed(2)} s in the FBX.`);
+  }
+  const availableDuration = Math.max(2 / fps, sourceClip.duration - sourceStartTime);
+  const frameCount = Math.max(2, Math.round(availableDuration * fps));
   const times = Float32Array.from({ length: frameCount }, (_, frame) => frame / fps);
 
   source.updateMatrixWorld(true);
@@ -116,6 +133,7 @@ function retargetClipFromRest(target, source, sourceSkeleton, sourceClip, names)
     bone.name,
     bone.getWorldQuaternion(new T.Quaternion()).clone(),
   ]));
+  const sourceRestLocal = new Map(sourceBones.map(bone => [bone.name, bone.position.clone()]));
   const targetRestLocal = new Map(targetBones.map(bone => [bone.name, {
     position: bone.position.clone(),
     quaternion: bone.quaternion.clone(),
@@ -131,12 +149,15 @@ function retargetClipFromRest(target, source, sourceSkeleton, sourceClip, names)
       : [];
   });
   const mappedByName = new Map(mapped.map(entry => [entry.bone.name, entry]));
+  const sourceHip = sourceByName.get(sourceHipName);
+  const sourceHipSamples = sourceHip ? new Float32Array(frameCount) : null;
   const mixer = new T.AnimationMixer(source);
   mixer.clipAction(sourceClip).play();
 
   for (let frame = 0; frame < frameCount; frame++) {
-    mixer.setTime(times[frame]);
+    mixer.setTime(sourceStartTime + times[frame]);
     source.updateMatrixWorld(true);
+    if (sourceHipSamples) sourceHipSamples[frame] = sourceHip.position.y;
     const sourceWorld = new Map(sourceBones.map(bone => [
       bone.name,
       bone.getWorldQuaternion(new T.Quaternion()).clone(),
@@ -174,8 +195,18 @@ function retargetClipFromRest(target, source, sourceSkeleton, sourceClip, names)
   const hip = target.skeleton.getBoneByName('J_Bip_C_Hips');
   if (hip) {
     const position = targetRestLocal.get(hip.name).position;
+    const sourceHipRest = sourceRestLocal.get(sourceHipName);
+    const hipScale = id === 'landing' && sourceHipRest && Math.abs(sourceHipRest.y) > 1e-4
+      ? Math.abs(position.y / sourceHipRest.y)
+      : 0;
     const values = new Float32Array(frameCount * 3);
-    for (let frame = 0; frame < frameCount; frame++) position.toArray(values, frame * 3);
+    for (let frame = 0; frame < frameCount; frame++) {
+      const offset = frame * 3;
+      position.toArray(values, offset);
+      if (id === 'landing' && sourceHipSamples && hipScale) {
+        values[offset + 1] += (sourceHipSamples[frame] - sourceHipRest.y) * hipScale;
+      }
+    }
     tracks.push(new T.VectorKeyframeTrack(`.bones[${hip.name}].position`, times, values));
   }
 
@@ -242,7 +273,7 @@ async function main() {
 
     // Bind FBX tracks on the hierarchy and retain the skeleton for rest-relative retargeting.
     source.skeleton = sourceMesh.skeleton;
-    const clip = retargetClipFromRest(target, source, sourceMesh.skeleton, sourceClip, boneNames);
+    const clip = retargetClipFromRest(target, source, sourceMesh.skeleton, sourceClip, boneNames, id);
     if (id === 'fastRun' || id === 'falling') closeLoop(clip);
     clip.name = id;
     const stableIndex = runtimeClipOrder.indexOf(id) + 1;
@@ -260,7 +291,7 @@ async function main() {
     format: 'three-animation-clips',
     version: 1,
     sourceModel: 'assets/Shiota.glb',
-    retargetedFrom: 'User-authored FBX actions converted as bind-relative world-space pose deltas; existing Blender flip retained',
+    retargetedFrom: 'User-authored FBX actions converted as bind-relative world-space pose deltas; landing trimmed to contact with vertical hip motion preserved; existing Blender flip retained',
     clips,
   };
   await fs.writeFile(outputPath, JSON.stringify(output));
