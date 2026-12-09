@@ -11,12 +11,12 @@ const sourceFolder = path.join(root, 'примеры анимации');
 const outputPath = path.resolve(process.argv[2] || path.join(root, 'assets', 'shiota-animations-mixamo.json'));
 
 const clipsToBuild = [
-  ['falling', 'Falling Idle.fbx'],
-  ['fastRun', 'Fast Run.fbx'],
-  ['landing', 'Hard Landing.fbx'],
-  ['flip', 'Running Forward Flip.fbx'],
-  ['jump', 'Running Jump.fbx'],
+  ['falling', 'Falling Idle1.fbx'],
+  ['fastRun', 'Fast Run1.fbx'],
+  ['landing', 'Hard Landing1.fbx'],
+  ['jump', 'Running Jump1.fbx'],
 ];
+const runtimeClipOrder = ['fastRun', 'falling', 'landing', 'flip', 'jump'];
 
 function withoutImages(glb) {
   let offset = 12;
@@ -121,8 +121,16 @@ function closeLoop(clip) {
 }
 
 async function main() {
-  // GLTFLoader only needs the rig and bind matrices for retargeting; omit large textures.
+  // Retargeting needs no pixels. Stub image loading for embedded FBX media in headless Node.
   globalThis.self = globalThis;
+  globalThis.window ??= globalThis;
+  globalThis.document ??= {
+    createElementNS: () => ({
+      addEventListener() {},
+      removeEventListener() {},
+      set src(_value) {},
+    }),
+  };
   const sourceGlb = await fs.readFile(path.join(root, 'assets', 'Shiota.glb'));
   const targetBytes = withoutImages(sourceGlb);
   const targetBuffer = targetBytes.buffer.slice(targetBytes.byteOffset, targetBytes.byteOffset + targetBytes.byteLength);
@@ -131,7 +139,9 @@ async function main() {
   if (!target?.skeleton) throw new Error('Could not find Shiota’s humanoid skeleton');
   gltf.scene.updateMatrixWorld(true);
 
-  const clips = {};
+  const currentPack = JSON.parse(await fs.readFile(path.join(root, 'assets', 'shiota-animations.json'), 'utf8'));
+  if (!currentPack.clips?.flip) throw new Error('The current runtime pack has no flip clip to preserve');
+  const retargetedClips = {};
   const boneNames = makeBoneMap();
   const loader = new FBXLoader();
 
@@ -154,20 +164,24 @@ async function main() {
       useFirstFramePosition: false,
       fps: 30,
     });
-    if (id === 'fastRun') closeLoop(clip);
+    if (id === 'fastRun' || id === 'falling') closeLoop(clip);
     clip.name = id;
-    const stableIndex = clipsToBuild.findIndex(([name]) => name === id) + 1;
+    const stableIndex = runtimeClipOrder.indexOf(id) + 1;
     clip.uuid = `fb160000-0000-4000-8000-${String(stableIndex).padStart(12, '0')}`;
     if (!clip.tracks.length) throw new Error(`${filename} did not map to Shiota’s skeleton`);
-    clips[id] = clip.toJSON();
+    retargetedClips[id] = clip.toJSON();
     console.log(`${filename}: ${clip.tracks.length} mapped tracks, ${clip.duration.toFixed(2)} s`);
   }
 
+  const clips = Object.fromEntries(runtimeClipOrder.map(id => [
+    id,
+    id === 'flip' ? currentPack.clips.flip : retargetedClips[id],
+  ]));
   const output = {
     format: 'three-animation-clips',
     version: 1,
     sourceModel: 'assets/Shiota.glb',
-    retargetedFrom: 'Mixamo FBX / VRoid J_Bip skeleton',
+    retargetedFrom: 'User-authored FBX actions on a Mixamo-compatible rig; existing Blender flip retained',
     clips,
   };
   await fs.writeFile(outputPath, JSON.stringify(output));

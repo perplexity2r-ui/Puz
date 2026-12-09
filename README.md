@@ -1,24 +1,24 @@
 # Puz
 
-## Shiota animation authoring
+## Shiota animation authoring and integration
 
-The in-game Shiota clips are authored directly on the character's 103-bone VRoid `J_Bip` rig in `assets/Shiota-Animations.blend`; the runtime set is not retargeted from Mixamo. `tools/create_shiota_animations_blender.py` creates the Blender actions, and `tools/pack_blender_animations.mjs` compiles their animated bone channels into `assets/shiota-animations.json` for Three.js.
+The game keeps Shiota's original 103-bone VRoid `J_Bip` rig and skin weights. The four newer, user-authored FBX actions in `примеры анимации/` use a Mixamo-compatible source rig; `tools/retarget_shiota_animations.mjs` maps them onto the original Shiota rig for the runtime pack. The existing Blender-authored forward flip is retained until a replacement is provided.
 
-The five runtime roles and names stay stable:
+The five runtime roles remain stable:
 
-- `fastRun` — hand-keyed cyclic sprint, used while sprinting or running on a wall.
-- `jump` — running jump on a regular takeoff.
-- `flip` — forward flip on a fast sprint jump.
-- `falling` — looping falling pose during longer falls.
-- `landing` — hard landing after a forceful impact.
+- `fastRun` — `Fast Run1.fbx`; looped while sprinting or running on a wall.
+- `falling` — `Falling Idle1.fbx`; looped during longer falls.
+- `landing` — `Hard Landing1.fbx`; one-shot after a forceful impact.
+- `jump` — `Running Jump1.fbx`; one-shot for a regular takeoff.
+- `flip` — retained from the Blender-authored Shiota clip pack; one-shot for a fast sprint jump.
 
-The existing procedural gait still handles ordinary movement and remains the fallback if the clip pack cannot be loaded. The gameplay runtime crossfades the authored clips into those movement states.
+The procedural gait still handles ordinary movement and remains the fallback if the clip pack cannot be loaded.
 
-To regenerate the Blender source and runtime pack, install Node dependencies and have Blender available on `PATH`, then run:
+To rebuild the runtime pack from the four FBX actions, install Node dependencies and run:
 
 ```sh
 npm install
-npm run author:shiota
+npm run retarget:shiota:runtime
 ```
 
-The authoring command saves the editable `.blend` and uses a temporary GLB in `/tmp` to build the runtime JSON. The old Mixamo retargeter is retained only for comparison: `npm run retarget:shiota` writes a separate `assets/shiota-animations-mixamo.json` and does not replace the authored runtime pack.
+`npm run author:shiota` regenerates the editable Blender project and writes its separate runtime-style pack to `assets/shiota-animations-blender.json`; it does not replace the current FBX-based runtime pack. `npm run retarget:shiota` writes an alternate comparison pack to `assets/shiota-animations-mixamo.json`.
